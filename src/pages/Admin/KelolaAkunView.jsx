@@ -11,7 +11,7 @@ const KelolaAkunView = ({ refreshData }) => {
     setIsLoading(true);
     try {
       const { data, error } = await supabase.rpc('get_all_users');
-      
+
       if (error) throw error;
       setUsersList(data || []);
     } catch (err) {
@@ -29,15 +29,19 @@ const KelolaAkunView = ({ refreshData }) => {
   const handleDeleteAccount = async (id, nama, email) => {
     if (window.confirm(`PERINGATAN Keras: Apakah Anda yakin ingin menghapus permanen akun "${nama || email}" dari sistem?`)) {
       try {
-        const { error } = await supabase.rpc('delete_user_account', { 
-          target_user_id: id 
+        // 1. Hapus data pendaftaran terkait terlebih dahulu agar tidak menjadi ghost booking
+        await supabase.from('pendaftaran').delete().eq('user_id', id);
+
+        // 2. Hapus akun dari auth.users
+        const { error } = await supabase.rpc('delete_user_account', {
+          target_user_id: id
         });
 
         if (error) throw error;
 
         alert(`Akun ${nama || email} berhasil dihapus permanen.`);
-        fetchUsers(); 
-        if (refreshData) refreshData(); 
+        fetchUsers();
+        if (refreshData) refreshData();
       } catch (err) {
         console.error(err);
         alert(`Gagal menghapus akun: ${err.message}`);
@@ -48,11 +52,11 @@ const KelolaAkunView = ({ refreshData }) => {
   // Menghapus SEMUA akun (Fitur Baru)
   const handleDeleteAllAccounts = async () => {
     if (usersList.length === 0) return alert("Belum ada akun pendaftar yang tersimpan.");
-    
+
     // Verifikasi 2 Lapis untuk mencegah salah klik
     const confirm1 = window.confirm("🚨 PERINGATAN KRITIS: Anda yakin ingin MENGHAPUS SEMUA AKUN MAHASISWA secara permanen?");
     if (!confirm1) return;
-    
+
     const confirm2 = window.confirm("Tindakan ini TIDAK BISA DIBATALKAN. Seluruh data peserta akan hilang. Lanjutkan?");
     if (!confirm2) return;
 
@@ -60,15 +64,15 @@ const KelolaAkunView = ({ refreshData }) => {
     try {
       // Loop untuk menghapus setiap akun berdasarkan fungsi RPC yang sudah ada
       for (const user of usersList) {
-        const { error } = await supabase.rpc('delete_user_account', { 
-          target_user_id: user.id 
+        const { error } = await supabase.rpc('delete_user_account', {
+          target_user_id: user.id
         });
         if (error) throw error;
       }
 
       alert("SUKSES: Seluruh akun pendaftar berhasil dibersihkan dari sistem!");
-      fetchUsers(); 
-      if (refreshData) refreshData(); 
+      fetchUsers();
+      if (refreshData) refreshData();
     } catch (err) {
       console.error(err);
       alert(`Terjadi kesalahan saat menghapus semua akun: ${err.message}`);
@@ -86,15 +90,15 @@ const KelolaAkunView = ({ refreshData }) => {
             <p className="text-sm text-slate-500">Kelola semua akun yang terdaftar di aplikasi (meski belum mengisi formulir magang).</p>
           </div>
           <div className="flex gap-2">
-            <button 
-              onClick={fetchUsers} 
+            <button
+              onClick={fetchUsers}
               disabled={isLoading}
               className="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold py-2 px-4 rounded-lg transition disabled:opacity-50"
             >
               🔄 Muat Ulang
             </button>
-            <button 
-              onClick={handleDeleteAllAccounts} 
+            <button
+              onClick={handleDeleteAllAccounts}
               disabled={isLoading || usersList.length === 0}
               className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold py-2 px-4 rounded-lg transition shadow-md disabled:opacity-50"
             >
@@ -128,7 +132,7 @@ const KelolaAkunView = ({ refreshData }) => {
                         {item.created_at ? new Date(item.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'}
                       </td>
                       <td className="p-4 text-center">
-                        <button 
+                        <button
                           onClick={() => handleDeleteAccount(item.id, item.nama_lengkap, item.email)}
                           className="bg-red-50 hover:bg-red-600 text-red-600 hover:text-white text-xs font-bold py-1.5 px-3 rounded transition border border-red-200"
                         >

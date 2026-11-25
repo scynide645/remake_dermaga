@@ -1,19 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import FadeIn from '../components/FadeIn';
 import QuotaTable from '../components/QuotaTable';
 import { supabase } from '../supabase';
+import { checkDateRangeAvailability } from '../utils/capacityUtils';
 import '../styles/SeleksiView.css';
 
 const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
   const myApp = pendaftar.find(p => p.user_id === user?.id);
-  
+
   const [nim, setNim] = useState('');
   const [asal, setAsal] = useState('');
-  const [noTelp, setNoTelp] = useState(''); // Fitur Tambahan: No Telp
+  const [noTelp, setNoTelp] = useState('');
   const [divisiId, setDivisiId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  
+
   const [ktmFile, setKtmFile] = useState(null);
   const [ktmError, setKtmError] = useState('');
   const [suratFile, setSuratFile] = useState(null);
@@ -22,7 +23,7 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
   const [cvError, setCvError] = useState('');
   const [portoFile, setPortoFile] = useState(null);
   const [portoError, setPortoError] = useState('');
-  
+
   const [igFile, setIgFile] = useState(null);
   const [igError, setIgError] = useState('');
   const [fbFile, setFbFile] = useState(null);
@@ -31,7 +32,7 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
   const [ttError, setTtError] = useState('');
   const [ytFile, setYtFile] = useState(null);
   const [ytError, setYtError] = useState('');
-  
+
   const [followed, setFollowed] = useState({ ig: false, fb: false, tt: false, yt: false });
   const [isLoading, setIsLoading] = useState(false);
 
@@ -59,11 +60,30 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
 
   const selectedDivisiObj = quotas.find(q => q.id === divisiId);
   const divisiNameLower = selectedDivisiObj ? selectedDivisiObj.divisi.toLowerCase() : '';
-  const isDivisiIT = divisiNameLower.includes('it') || 
-                     divisiNameLower.includes('informatika') || 
-                     divisiNameLower.includes('software') || 
-                     divisiNameLower.includes('komputer') || 
-                     divisiNameLower.includes('developer');
+  const isDivisiIT = divisiNameLower.includes('it') ||
+    divisiNameLower.includes('informatika') ||
+    divisiNameLower.includes('software') ||
+    divisiNameLower.includes('komputer') ||
+    divisiNameLower.includes('developer');
+
+  // Filter peserta yang sudah 'diterima' pada divisi yang dipilih
+  const activeInternsInDivisi = useMemo(() => {
+    if (!divisiId) return [];
+    return pendaftar.filter(
+      (p) => String(p.divisi_id) === String(divisiId) && p.status_seleksi === 'diterima'
+    );
+  }, [pendaftar, divisiId]);
+
+  // Cek ketersediaan kursi berdasarkan rentang startDate & endDate
+  const dateAvailability = useMemo(() => {
+    if (!selectedDivisiObj || !startDate || !endDate) return null;
+    return checkDateRangeAvailability(
+      startDate,
+      endDate,
+      selectedDivisiObj.total,
+      activeInternsInDivisi
+    );
+  }, [selectedDivisiObj, startDate, endDate, activeInternsInDivisi]);
 
   const handleFollowAction = (platform, url) => {
     window.open(url, '_blank');
@@ -79,6 +99,9 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
     }
     if (!allSocialsFollowed) {
       return alert('Anda wajib mengklik semua link akun media sosial BPS Kota Semarang terlebih dahulu!');
+    }
+    if (dateAvailability && !dateAvailability.isAvailable) {
+      return alert('Maaf, kuota divisi pada rentang tanggal yang Anda pilih sudah penuh!');
     }
     setIsLoading(true);
     try {
@@ -106,7 +129,7 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
             user_id: user.id,
             nama_peserta: user.name,
             nim_nisn: nim,
-            no_telp: noTelp, // Insert kolom no_telp
+            no_telp: noTelp,
             asal_sekolah_kampus: asal,
             tanggal_mulai: startDate,
             tanggal_akhir: endDate,
@@ -166,7 +189,7 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
                 </div>
                 <h2 className="text-2xl font-bold text-green-600 mb-3">Selamat, Anda Diterima!</h2>
                 <p className="text-slate-600 text-sm mb-6">Berkas Anda telah diverifikasi dan diterima oleh Admin BPS Kota Semarang.</p>
-                <button onClick={() =>{ refreshData && refreshData(); window.location.reload();}} className="bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg shadow-md transition-all">
+                <button onClick={() => { refreshData && refreshData(); window.location.reload(); }} className="bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg shadow-md transition-all">
                   Masuk ke Halaman Pelaksanaan
                 </button>
               </>
@@ -231,37 +254,64 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
               </div>
               <div>
                 <label className="sv-label">NIM / NISN</label>
-                <input type="text" value={nim} onChange={(e)=>setNim(e.target.value)} required className="input-field text-slate-900" placeholder="Masukkan NIM atau NISN" />
+                <input type="text" value={nim} onChange={(e) => setNim(e.target.value)} required className="input-field text-slate-900" placeholder="Masukkan NIM atau NISN" />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
                 <label className="sv-label">Asal Kampus / Sekolah</label>
-                <input type="text" value={asal} onChange={(e)=>setAsal(e.target.value)} required className="input-field text-slate-900" placeholder="Contoh: Universitas Diponegoro" />
+                <input type="text" value={asal} onChange={(e) => setAsal(e.target.value)} required className="input-field text-slate-900" placeholder="Contoh: Universitas Diponegoro" />
               </div>
               <div>
                 <label className="sv-label">Nomor Telepon (WhatsApp)</label>
-                <input type="text" value={noTelp} onChange={(e)=>setNoTelp(e.target.value)} required className="input-field text-slate-900" placeholder="Contoh: 081234567890" />
+                <input type="text" value={noTelp} onChange={(e) => setNoTelp(e.target.value)} required className="input-field text-slate-900" placeholder="Contoh: 081234567890" />
               </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
                 <label className="sv-label">Pilih Divisi Penempatan</label>
-                <select value={divisiId} onChange={(e)=>setDivisiId(e.target.value)} required className="input-field text-slate-900 bg-white">
+                <select value={divisiId} onChange={(e) => setDivisiId(e.target.value)} required className="input-field text-slate-900 bg-white">
                   <option value="">-- Pilih Divisi --</option>
-                  {quotas.map(q => <option key={q.id} value={q.id}>{q.divisi} (Sisa Kuota: {q.total - q.terisi})</option>)}
+                  {quotas.map(q => (
+                    <option key={q.id} value={q.id}>
+                      {q.divisi} (Kapasitas Maksimal: {q.total} Kursi)
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label className="sv-label">Rencana Periode Magang</label>
                 <div className="flex gap-2">
-                  <input type="date" value={startDate} onChange={(e)=>setStartDate(e.target.value)} required className="input-field text-slate-900" title="Tanggal Mulai" />
-                  <input type="date" min={startDate} value={endDate} onChange={(e)=>setEndDate(e.target.value)} required className="input-field text-slate-900" title="Tanggal Selesai" />
+                  <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required className="input-field text-slate-900" title="Tanggal Mulai" />
+                  <input type="date" min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} required className="input-field text-slate-900" title="Tanggal Selesai" />
                 </div>
               </div>
             </div>
+
+            {/* Notifikasi Ketersediaan Kuota Real-time */}
+            {dateAvailability && (
+              <div className={`p-3.5 rounded-lg text-xs border ${dateAvailability.isAvailable
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                : 'bg-red-50 text-red-800 border-red-200'
+                }`}>
+                {dateAvailability.error ? (
+                  <p className="font-semibold">{dateAvailability.error}</p>
+                ) : dateAvailability.isAvailable ? (
+                  <p>
+                    ✅ <strong>Kuota Tersedia!</strong> Tersisa minimal <strong>{dateAvailability.remainingSeats} kursi</strong> pada rentang tanggal yang Anda pilih.
+                  </p>
+                ) : (
+                  <p>
+                    ❌ <strong>Kuota Penuh!</strong> Divisi ini sudah mencapai kapasitas maksimal ({selectedDivisiObj?.total} kursi) mulai{' '}
+                    <strong>{dateAvailability.fullDates[0]}</strong> s.d.{' '}
+                    <strong>{dateAvailability.fullDates[dateAvailability.fullDates.length - 1]}</strong>{' '}
+                    ({dateAvailability.fullDates.length} hari). Silakan ubah tanggal atau pilih divisi lain.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Dokumen Utama */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2 border-t border-slate-100">
@@ -303,9 +353,8 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
             <div className="bg-slate-50 p-5 rounded-xl border border-slate-200 mt-4">
               <h4 className="font-bold text-slate-800 mb-2">📲 Verifikasi Follow & Bukti Screenshot</h4>
               <p className="text-xs text-slate-500 mb-4">Klik link untuk mengikuti akun resmi, lalu <b>langsung unggah screenshot</b> untuk masing-masing platform.</p>
-              
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-5">
-                
                 {/* 1. Instagram */}
                 <div className="flex flex-col gap-2">
                   <button type="button" onClick={() => handleFollowAction('ig', 'https://www.instagram.com/bpskotasemarang?vrfl=dmRvcHEzYzUzZWli')} className="py-2.5 px-4 rounded-lg font-bold text-xs flex items-center justify-between transition bg-pink-600 hover:bg-pink-700 text-white shadow-sm">
@@ -317,6 +366,7 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
                     {igError && <p className="text-red-500 text-[10px]">{igError}</p>}
                   </label>
                 </div>
+
                 {/* 2. Facebook */}
                 <div className="flex flex-col gap-2">
                   <button type="button" onClick={() => handleFollowAction('fb', 'https://www.facebook.com/share/19ZXZDXPby/')} className="py-2.5 px-4 rounded-lg font-bold text-xs flex items-center justify-between transition bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
@@ -328,6 +378,7 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
                     {fbError && <p className="text-red-500 text-[10px]">{fbError}</p>}
                   </label>
                 </div>
+
                 {/* 3. TikTok */}
                 <div className="flex flex-col gap-2">
                   <button type="button" onClick={() => handleFollowAction('tt', 'https://www.tiktok.com/@bps.kota.semarang?_r=1&_t=ZS-9Awv7An1UdK')} className="py-2.5 px-4 rounded-lg font-bold text-xs flex items-center justify-between transition bg-slate-900 hover:bg-black text-white shadow-sm">
@@ -339,6 +390,7 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
                     {ttError && <p className="text-red-500 text-[10px]">{ttError}</p>}
                   </label>
                 </div>
+
                 {/* 4. YouTube */}
                 <div className="flex flex-col gap-2">
                   <button type="button" onClick={() => handleFollowAction('yt', 'https://youtube.com/@bpskotasemarang8647?si=X9zCyF5OO98SqXLP')} className="py-2.5 px-4 rounded-lg font-bold text-xs flex items-center justify-between transition bg-red-600 hover:bg-red-700 text-white shadow-sm">
@@ -351,22 +403,27 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
                   </label>
                 </div>
               </div>
+
               {!allSocialsFollowed && (
                 <p className="text-xs text-amber-600 font-medium mt-4 text-center">⚠ Harap klik keempat link media sosial di atas agar tombol Kirim Berkas dapat diakses.</p>
               )}
             </div>
 
             <div className="flex justify-end pt-4">
-              <button type="submit" disabled={isLoading || !allSocialsFollowed} className="btn-primary px-8 py-3 disabled:opacity-50 disabled:cursor-not-allowed">
+              <button
+                type="submit"
+                disabled={isLoading || !allSocialsFollowed || (dateAvailability && !dateAvailability.isAvailable)}
+                className="btn-primary px-8 py-3 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
                 {isLoading ? 'Mengunggah & Mengirim...' : 'Kirim Berkas Pendaftaran'}
               </button>
             </div>
           </form>
         </div>
       </FadeIn>
-      
+
       <div className="max-w-4xl mx-auto px-4 mb-12">
-        <QuotaTable quotas={quotas} />
+        <QuotaTable quotas={quotas} pendaftar={pendaftar} />
       </div>
     </div>
   );
