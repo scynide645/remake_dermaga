@@ -2,7 +2,12 @@ import React, { useState, useMemo } from 'react';
 import FadeIn from '../components/FadeIn';
 import QuotaTable from '../components/QuotaTable';
 import { supabase } from '../supabase';
-import { checkDateRangeAvailability } from '../utils/capacityUtils';
+import {
+  checkDateRangeAvailability,
+  getBookedPeriods,
+  formatIndoDate,
+  getTodayLocal
+} from '../utils/capacityUtils';
 import '../styles/SeleksiView.css';
 
 const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
@@ -36,6 +41,8 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
   const [followed, setFollowed] = useState({ ig: false, fb: false, tt: false, yt: false });
   const [isLoading, setIsLoading] = useState(false);
 
+  const today = getTodayLocal();
+
   const handleFileValidation = (e, setFileFunc, setErrorFunc, isPdfOnly = true, maxSize = 2097152) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -58,7 +65,7 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
     setFileFunc(file);
   };
 
-  const selectedDivisiObj = quotas.find(q => q.id === divisiId);
+  const selectedDivisiObj = quotas.find(q => String(q.id) === String(divisiId));
   const divisiNameLower = selectedDivisiObj ? selectedDivisiObj.divisi.toLowerCase() : '';
   const isDivisiIT = divisiNameLower.includes('it') ||
     divisiNameLower.includes('informatika') ||
@@ -74,16 +81,31 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
     );
   }, [pendaftar, divisiId]);
 
-  // Cek ketersediaan kursi berdasarkan rentang startDate & endDate
+  // Daftar periode penuh pada divisi terpilih (muncul otomatis begitu divisi dipilih)
+  const bookedRanges = useMemo(() => {
+    if (!selectedDivisiObj) return [];
+    return getBookedPeriods(selectedDivisiObj.total, activeInternsInDivisi);
+  }, [selectedDivisiObj, activeInternsInDivisi]);
+
+  // Cek ketersediaan kursi & validasi tanggal mulai minimal hari ini
   const dateAvailability = useMemo(() => {
     if (!selectedDivisiObj || !startDate || !endDate) return null;
+    if (startDate < today) {
+      return {
+        isAvailable: false,
+        remainingSeats: 0,
+        fullDates: [],
+        nextAvailableDate: null,
+        error: `Tanggal mulai magang tidak boleh kurang dari hari ini (${formatIndoDate(today)}).`
+      };
+    }
     return checkDateRangeAvailability(
       startDate,
       endDate,
       selectedDivisiObj.total,
       activeInternsInDivisi
     );
-  }, [selectedDivisiObj, startDate, endDate, activeInternsInDivisi]);
+  }, [selectedDivisiObj, startDate, endDate, activeInternsInDivisi, today]);
 
   const handleFollowAction = (platform, url) => {
     window.open(url, '_blank');
@@ -100,8 +122,11 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
     if (!allSocialsFollowed) {
       return alert('Anda wajib mengklik semua link akun media sosial BPS Kota Semarang terlebih dahulu!');
     }
+    if (startDate < today || endDate < startDate) {
+      return alert('Periode tanggal magang tidak valid! Pastikan tanggal mulai minimal hari ini.');
+    }
     if (dateAvailability && !dateAvailability.isAvailable) {
-      return alert('Maaf, kuota divisi pada rentang tanggal yang Anda pilih sudah penuh!');
+      return alert(dateAvailability.error || 'Maaf, kuota divisi pada rentang tanggal yang Anda pilih sudah penuh!');
     }
     setIsLoading(true);
     try {
@@ -284,31 +309,87 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
               <div>
                 <label className="sv-label">Rencana Periode Magang</label>
                 <div className="flex gap-2">
-                  <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required className="input-field text-slate-900" title="Tanggal Mulai" />
-                  <input type="date" min={startDate} value={endDate} onChange={(e) => setEndDate(e.target.value)} required className="input-field text-slate-900" title="Tanggal Selesai" />
+                  <input
+                    type="date"
+                    min={today}
+                    value={startDate}
+                    onChange={(e) => {
+                      setStartDate(e.target.value);
+                      if (endDate && e.target.value > endDate) {
+                        setEndDate('');
+                      }
+                    }}
+                    required
+                    className="input-field text-slate-900"
+                    title="Tanggal Mulai"
+                  />
+                  <input
+                    type="date"
+                    min={startDate || today}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    required
+                    className="input-field text-slate-900"
+                    title="Tanggal Selesai"
+                  />
                 </div>
               </div>
             </div>
 
-            {/* Notifikasi Ketersediaan Kuota Real-time */}
-            {dateAvailability && (
-              <div className={`p-3.5 rounded-lg text-xs border ${dateAvailability.isAvailable
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-red-50 text-red-800 border-red-200'
-                }`}>
-                {dateAvailability.error ? (
-                  <p className="font-semibold">{dateAvailability.error}</p>
-                ) : dateAvailability.isAvailable ? (
-                  <p>
-                    ✅ <strong>Kuota Tersedia!</strong> Tersisa minimal <strong>{dateAvailability.remainingSeats} kursi</strong> pada rentang tanggal yang Anda pilih.
-                  </p>
-                ) : (
-                  <p>
-                    ❌ <strong>Kuota Penuh!</strong> Divisi ini sudah mencapai kapasitas maksimal ({selectedDivisiObj?.total} kursi) mulai{' '}
-                    <strong>{dateAvailability.fullDates[0]}</strong> s.d.{' '}
-                    <strong>{dateAvailability.fullDates[dateAvailability.fullDates.length - 1]}</strong>{' '}
-                    ({dateAvailability.fullDates.length} hari). Silakan ubah tanggal atau pilih divisi lain.
-                  </p>
+            {/* Info Proaktif Periode Penuh & Notifikasi Ketersediaan Kuota Real-time */}
+            {(bookedRanges.length > 0 || dateAvailability) && (
+              <div className="space-y-2.5">
+                {bookedRanges.length > 0 && (
+                  <div className="p-3.5 rounded-xl bg-blue-50/80 border border-blue-200 text-xs text-blue-900">
+                    <span className="font-bold">ℹ️ Jadwal yang sudah penuh di {selectedDivisiObj?.divisi}: </span>
+                    {bookedRanges.map((r, i) => (
+                      <span
+                        key={i}
+                        className="inline-block bg-white px-2 py-0.5 rounded border border-blue-200 font-semibold mr-1.5 mt-1"
+                      >
+                        {formatIndoDate(r.start)} – {formatIndoDate(r.end)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {dateAvailability && (
+                  <div
+                    className={`p-3.5 rounded-xl text-xs border leading-relaxed ${dateAvailability.isAvailable
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : 'bg-red-50 text-red-800 border-red-200'
+                      }`}
+                  >
+                    {dateAvailability.error ? (
+                      <p className="font-semibold">⚠️ {dateAvailability.error}</p>
+                    ) : dateAvailability.isAvailable ? (
+                      <p>
+                        ✅ <strong>Jadwal Tersedia!</strong> Tersisa minimal{' '}
+                        <strong>{dateAvailability.remainingSeats} kursi</strong> pada rentang{' '}
+                        {formatIndoDate(startDate)} – {formatIndoDate(endDate)}.
+                      </p>
+                    ) : (
+                      <div>
+                        <p>
+                          ❌ <strong>Kuota Penuh!</strong> Divisi ini sudah mencapai kapasitas maksimal (
+                          {selectedDivisiObj?.total} kursi) pada{' '}
+                          <strong>
+                            {formatIndoDate(dateAvailability.fullDates[0])}
+                            {dateAvailability.fullDates.length > 1
+                              ? ` s.d. ${formatIndoDate(dateAvailability.fullDates[dateAvailability.fullDates.length - 1])}`
+                              : ''}
+                          </strong>{' '}
+                          ({dateAvailability.fullDates.length} hari).
+                        </p>
+                        {dateAvailability.nextAvailableDate && (
+                          <p className="mt-1 font-semibold text-red-900">
+                            💡 Saran: Ubah tanggal mulai menjadi{' '}
+                            <u>{formatIndoDate(dateAvailability.nextAvailableDate)}</u> atau pilih divisi lain.
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )}

@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import GuestView from './pages/GuestView';
-import SeleksiView from './pages/SeleksiView';
-import PelaksanaanView from './pages/PelaksanaanView';
-import AdminLayout from './pages/Admin/AdminLayout';
 import { supabase } from './supabase';
 import AuthModal from './Auth/AuthModal';
 import './styles/App.css';
+
+// Lazy load halaman Peserta dan Admin agar ukuran bundle awal ringan
+const SeleksiView = lazy(() => import('./pages/SeleksiView'));
+const PelaksanaanView = lazy(() => import('./pages/PelaksanaanView'));
+const AdminLayout = lazy(() => import('./pages/Admin/AdminLayout'));
 
 const App = () => {
   const [user, setUser] = useState(null);
@@ -149,21 +151,29 @@ const App = () => {
       />
 
       <main className="flex-grow">
-        {!user ? (
-          <GuestView quotas={quotas} pendaftar={pendaftar} />
-        ) : user.role === 'admin' ? (
-          <AdminLayout
-            user={user}
-            onLogout={handleLogout}
-            quotas={quotas}
-            pendaftar={pendaftar}
-            refreshData={fetchData}
-          />
-        ) : user.status === 'lulus' || user.status === 'diterima' ? (
-          <PelaksanaanView user={user} />
-        ) : (
-          <SeleksiView quotas={quotas} pendaftar={pendaftar} user={user} refreshData={fetchData} />
-        )}
+        <Suspense
+          fallback={
+            <div className="flex h-64 items-center justify-center font-medium text-slate-500 text-sm">
+              Memuat halaman...
+            </div>
+          }
+        >
+          {!user ? (
+            <GuestView quotas={quotas} pendaftar={pendaftar} />
+          ) : user.role === 'admin' ? (
+            <AdminLayout
+              user={user}
+              onLogout={handleLogout}
+              quotas={quotas}
+              pendaftar={pendaftar}
+              refreshData={fetchData}
+            />
+          ) : user.status === 'lulus' || user.status === 'diterima' ? (
+            <PelaksanaanView user={user} />
+          ) : (
+            <SeleksiView quotas={quotas} pendaftar={pendaftar} user={user} refreshData={fetchData} />
+          )}
+        </Suspense>
       </main>
 
       {user?.role !== 'admin' && <Footer />}

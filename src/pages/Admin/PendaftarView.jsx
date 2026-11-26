@@ -1,9 +1,20 @@
-import React from 'react';
+import React, { useState } from 'react';
 import FadeIn from '../../components/FadeIn';
 import { supabase } from '../../supabase';
 import { checkDateRangeAvailability } from '../../utils/capacityUtils';
 
 const PendaftarView = ({ pendaftar, quotas, refreshData }) => {
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const handleManualRefresh = async () => {
+    if (!refreshData) return;
+    setIsRefreshing(true);
+    try {
+      await refreshData();
+    } finally {
+      setTimeout(() => setIsRefreshing(false), 300);
+    }
+  };
 
   const handleDownloadPDF = (fileUrl) => {
     if (!fileUrl) return alert("File tidak tersedia.");
@@ -17,17 +28,17 @@ const PendaftarView = ({ pendaftar, quotas, refreshData }) => {
   };
 
   const getNamaDivisi = (divisiId) => {
-    const divisi = quotas.find(q => q.id === divisiId);
+    const divisi = quotas.find(q => String(q.id) === String(divisiId));
     return divisi ? divisi.divisi : 'Tidak diketahui';
   };
 
   // Helper untuk mengecek status ketersediaan kursi per baris pendaftar
   const getKetersediaanPeserta = (peserta) => {
-    const divisiTarget = quotas.find(q => q.id === peserta.divisi_id);
+    const divisiTarget = quotas.find(q => String(q.id) === String(peserta.divisi_id));
     if (!divisiTarget) return { isAvailable: false, error: 'Data divisi tidak ditemukan' };
 
     const pesertaAktifDivisi = pendaftar.filter(
-      p => p.divisi_id === peserta.divisi_id && p.status_seleksi === 'diterima'
+      p => String(p.divisi_id) === String(peserta.divisi_id) && p.status_seleksi === 'diterima'
     );
 
     return checkDateRangeAvailability(
@@ -39,26 +50,24 @@ const PendaftarView = ({ pendaftar, quotas, refreshData }) => {
   };
 
   const handleTerima = async (peserta) => {
-    const divisiTarget = quotas.find(q => q.id === peserta.divisi_id);
+    const divisiTarget = quotas.find(q => String(q.id) === String(peserta.divisi_id));
     if (!divisiTarget) return alert("Gagal: Data divisi tidak ditemukan!");
 
-    // Validasi kapasitas berdasarkan rentang tanggal mulai - tanggal akhir peserta
     const hasilCek = getKetersediaanPeserta(peserta);
 
-if (!hasilCek.isAvailable) {
+    if (!hasilCek.isAvailable) {
       const awalPenuh = hasilCek.fullDates[0];
       const akhirPenuh = hasilCek.fullDates[hasilCek.fullDates.length - 1];
       const infoRentang = awalPenuh === akhirPenuh ? awalPenuh : `${awalPenuh} s.d. ${akhirPenuh}`;
 
       return alert(
-        hasilCek.error || 
+        hasilCek.error ||
         `Gagal Menerima! Kuota divisi ${divisiTarget.divisi} (maks. ${divisiTarget.total} kursi) sudah penuh pada ${infoRentang} (${hasilCek.fullDates.length} hari).`
       );
     }
 
     if (window.confirm(`Yakin ingin MENERIMA ${peserta.nama_peserta} (${formatDate(peserta.tanggal_mulai)} s.d. ${formatDate(peserta.tanggal_akhir)})?`)) {
       try {
-        // Cukup update status_seleksi menjadi 'diterima' tanpa mengubah kolom statis 'terisi'
         const { error: errPendaftar } = await supabase
           .from('pendaftaran')
           .update({ status_seleksi: 'diterima' })
@@ -107,11 +116,33 @@ if (!hasilCek.isAvailable) {
   return (
     <div className="p-6 md:p-10">
       <FadeIn>
-        <div className="flex justify-between items-center mb-8">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-8">
           <div>
             <h1 className="text-2xl font-bold text-slate-800">Antrean Pendaftar Masuk</h1>
             <p className="text-slate-500 text-sm mt-1">Validasi berkas dan kapasitas kursi divisi berdasarkan periode magang yang diajukan.</p>
           </div>
+
+          <button
+            type="button"
+            onClick={handleManualRefresh}
+            disabled={isRefreshing}
+            className="inline-flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-lg shadow-sm transition disabled:opacity-60 self-start sm:self-auto"
+          >
+            <svg
+              className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`}
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="2"
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+              />
+            </svg>
+            <span>{isRefreshing ? 'Memuat...' : 'Muat Ulang'}</span>
+          </button>
         </div>
 
         <div className="admin-table-box">
@@ -148,7 +179,6 @@ if (!hasilCek.isAvailable) {
                         <td className="px-6 py-4">
                           <span className="block text-xs font-bold text-slate-700">{formatDate(row.tanggal_mulai)}</span>
                           <span className="block text-xs text-slate-500">s.d. {formatDate(row.tanggal_akhir)}</span>
-                          {/* Indikator visual ketersediaan kursi untuk periode ini */}
                           {statusKursi.isAvailable ? (
                             <span className="inline-block mt-1 px-2 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded">
                               Tersedia ({statusKursi.remainingSeats} kursi)

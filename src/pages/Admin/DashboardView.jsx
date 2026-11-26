@@ -1,31 +1,93 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import FadeIn from '../../components/FadeIn';
 import { supabase } from '../../supabase';
-import { getTodayLocal } from '../../utils/capacityUtils';
+import { getTodayLocal, checkDateRangeAvailability } from '../../utils/capacityUtils';
 
 const DashboardView = ({ user, quotas, pendaftar = [], refreshData }) => {
   const [isLoading, setIsLoading] = useState(false);
 
+  // State untuk form tambah divisi baru
   const [newDivisi, setNewDivisi] = useState('');
   const [newKuota, setNewKuota] = useState(1);
 
-  const today = getTodayLocal();
-  const [checkDate, setCheckDate] = useState(today);
+  // State filter bulan & tahun (default: bulan berjalan YYYY-MM)
+  const currentMonth = getTodayLocal().slice(0, 7);
+  const [selectedMonth, setSelectedMonth] = useState(currentMonth);
 
-  const getAktifPadaTanggal = (divisiId) => {
-    return pendaftar.filter(
-      (p) =>
-        String(p.divisi_id) === String(divisiId) &&
-        p.status_seleksi === 'diterima' &&
-        checkDate >= p.tanggal_mulai &&
-        checkDate <= p.tanggal_akhir
-    ).length;
+  // State untuk mengelola tautan Portal Pelaksanaan
+  const [pelaksanaanLinks, setPelaksanaanLinks] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState({ title: '', description: '', link: '' });
+
+  useEffect(() => {
+    const fetchLinks = async () => {
+      const { data } = await supabase
+        .from('menu_pelaksanaan')
+        .select('*')
+        .order('urutan', { ascending: true });
+      if (data) setPelaksanaanLinks(data);
+    };
+    fetchLinks();
+  }, []);
+
+  // Hitung rentang awal & akhir dari bulan yang dipilih (YYYY-MM)
+  const getMonthBounds = (ym) => {
+    const [year, month] = ym.split('-').map(Number);
+    const firstDay = `${ym}-01`;
+    const lastDayDate = new Date(year, month, 0).getDate();
+    const lastDay = `${ym}-${String(lastDayDate).padStart(2, '0')}`;
+    return { firstDay, lastDay };
+  };
+
+  // Ambil daftar peserta yang aktif/beririsan pada bulan terpilih untuk divisi tertentu
+  const getPesertaBulanIni = (divisiId) => {
+    const { firstDay, lastDay } = getMonthBounds(selectedMonth);
+    return pendaftar
+      .filter(
+        (p) =>
+          String(p.divisi_id) === String(divisiId) &&
+          p.status_seleksi === 'diterima' &&
+          p.tanggal_mulai <= lastDay &&
+          p.tanggal_akhir >= firstDay
+      )
+      .sort((a, b) => a.tanggal_mulai.localeCompare(b.tanggal_mulai));
+  };
+
+  // Hitung puncak okupansi & sisa kursi terendah di bulan terpilih
+  const getOkupansiBulanan = (divisiId, maxKuota) => {
+    const { firstDay, lastDay } = getMonthBounds(selectedMonth);
+    const pesertaDivisi = pendaftar.filter(
+      (p) => String(p.divisi_id) === String(divisiId) && p.status_seleksi === 'diterima'
+    );
+    const { remainingSeats } = checkDateRangeAvailability(
+      firstDay,
+      lastDay,
+      maxKuota,
+      pesertaDivisi
+    );
+    const peakTerisi = Math.max(0, maxKuota - remainingSeats);
+    return { peakTerisi, remainingSeats };
   };
 
   const getTotalPesertaDiterima = (divisiId) => {
     return pendaftar.filter(
       (p) => String(p.divisi_id) === String(divisiId) && p.status_seleksi === 'diterima'
     );
+  };
+
+  const formatPeriodeSingkat = (start, end) => {
+    if (!start || !end) return '-';
+    const s = new Date(start).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+    const e = new Date(end).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: '2-digit' });
+    return `${s} – ${e}`;
+  };
+
+  const formatNamaBulan = (ym) => {
+    const [year, month] = ym.split('-').map(Number);
+    return new Date(year, month - 1, 1).toLocaleDateString('id-ID', {
+      month: 'long',
+      year: 'numeric'
+    });
   };
 
   const updateKuotaDatabase = async (id, newTotal) => {
@@ -47,10 +109,10 @@ const DashboardView = ({ user, quotas, pendaftar = [], refreshData }) => {
 
   const tambahKuota = (id, currentTotal) => updateKuotaDatabase(id, currentTotal + 1);
 
-  const kurangiKuota = (id, currentTotal, aktifSaatIni) => {
+  const kurangiKuota = (id, currentTotal, peakSaatIni) => {
     if (currentTotal <= 1) return;
-    if (currentTotal <= aktifSaatIni) {
-      return alert('Tidak dapat mengurangi kapasitas di bawah jumlah peserta yang sedang aktif pada tanggal ini!');
+    if (currentTotal <= peakSaatIni) {
+      return alert('Tidak dapat mengurangi kapasitas di bawah jumlah peserta yang terjadwal pada bulan ini!');
     }
     updateKuotaDatabase(id, currentTotal - 1);
   };
@@ -115,23 +177,6 @@ const DashboardView = ({ user, quotas, pendaftar = [], refreshData }) => {
     }
   };
 
-  // State untuk mengelola tautan Portal Pelaksanaan
-  const [pelaksanaanLinks, setPelaksanaanLinks] = useState([]);
-  const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({ title: '', description: '', link: '' });
-
-  // Ambil daftar tautan saat Dashboard dimuat
-  React.useEffect(() => {
-    const fetchLinks = async () => {
-      const { data } = await supabase
-        .from('menu_pelaksanaan')
-        .select('*')
-        .order('urutan', { ascending: true });
-      if (data) setPelaksanaanLinks(data);
-    };
-    fetchLinks();
-  }, []);
-
   const handleStartEdit = (item) => {
     setEditingId(item.id);
     setEditForm({ title: item.title, description: item.description, link: item.link });
@@ -173,11 +218,12 @@ const DashboardView = ({ user, quotas, pendaftar = [], refreshData }) => {
         <div className="bg-blue-900 text-white p-8 rounded-2xl shadow-lg mb-10 flex flex-col md:flex-row justify-between items-center gap-6">
           <div>
             <h1 className="text-3xl font-extrabold mb-2">Welcome Back, {user?.name}!</h1>
-            <p className="text-blue-200 text-lg">Pantau dan kelola kapasitas kursi peserta magang BPS Kota Semarang.</p>
+            <p className="text-blue-200 text-lg">Pantau okupansi bulanan, daftar peserta per divisi, dan kelola kapasitas kursi magang.</p>
           </div>
         </div>
       </FadeIn>
 
+      {/* Form Buat Divisi Baru */}
       <FadeIn delay={100}>
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm mb-10">
           <h2 className="text-lg font-bold text-slate-800 mb-4 border-b pb-2">Buat Divisi Baru</h2>
@@ -215,28 +261,32 @@ const DashboardView = ({ user, quotas, pendaftar = [], refreshData }) => {
         </div>
       </FadeIn>
 
+      {/* Manajemen Kapasitas & Daftar Peserta per Bulan */}
       <FadeIn delay={200}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 border-b pb-3">
-          <h2 className="text-xl font-bold text-slate-800">Manajemen Kapasitas Divisi</h2>
-          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-sm">
-            <label htmlFor="admin-check-date" className="text-xs font-bold text-slate-600">
-              Cek Okupansi Tanggal:
+          <div>
+            <h2 className="text-xl font-bold text-slate-800">Okupansi & Jadwal Peserta per Divisi</h2>
+            <p className="text-xs text-slate-500">Menampilkan puncak keterisian kursi dan peserta aktif pada bulan terpilih.</p>
+          </div>
+          <div className="flex items-center gap-2 bg-white px-3.5 py-2 rounded-lg border border-slate-200 shadow-sm">
+            <label htmlFor="admin-check-month" className="text-xs font-bold text-slate-600">
+              Pilih Bulan:
             </label>
             <input
-              id="admin-check-date"
-              type="date"
-              value={checkDate}
-              onChange={(e) => setCheckDate(e.target.value)}
-              className="text-xs font-bold text-blue-900 outline-none"
+              id="admin-check-month"
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="text-xs font-bold text-blue-900 outline-none cursor-pointer"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {quotas?.map((q) => {
-            const aktifCount = getAktifPadaTanggal(q.id);
-            const sisa = Math.max(0, q.total - aktifCount);
-            const totalScheduled = getTotalPesertaDiterima(q.id).length;
+            const pesertaBulanIni = getPesertaBulanIni(q.id);
+            const { peakTerisi, remainingSeats } = getOkupansiBulanan(q.id, q.total);
+            const isFull = remainingSeats === 0;
 
             return (
               <div key={q.id} className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between relative group">
@@ -249,24 +299,62 @@ const DashboardView = ({ user, quotas, pendaftar = [], refreshData }) => {
                   🗑️
                 </button>
 
-                <div className="pr-6">
-                  <h3 className="font-bold text-slate-800 leading-tight mb-2">{q.divisi}</h3>
-                  <div className="flex justify-between text-sm text-slate-500 mb-1">
-                    <span>Aktif ({checkDate === today ? 'Hari Ini' : checkDate}): <b className="text-blue-600">{aktifCount}</b></span>
-                    <span>Sisa: <b className={sisa > 0 ? "text-emerald-600" : "text-red-600"}>{sisa}</b></span>
+                <div>
+                  {/* Header Divisi & Badge Status Bulan */}
+                  <div className="pr-6 mb-3">
+                    <h3 className="font-bold text-slate-800 text-base leading-snug mb-1.5">{q.divisi}</h3>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-slate-500">
+                        Puncak {formatNamaBulan(selectedMonth)}: <b className="text-blue-700">{peakTerisi}/{q.total} Kursi</b>
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-bold text-[11px] ${isFull
+                            ? 'bg-red-50 text-red-600 border border-red-200'
+                            : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                          }`}
+                      >
+                        {isFull ? 'Penuh' : `Sisa ${remainingSeats}`}
+                      </span>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-slate-400 mb-4">
-                    Total peserta terjadwal (aktif & mendatang): <b>{totalScheduled} orang</b>
-                  </p>
+
+                  {/* Daftar Peserta yang Beririsan pada Bulan Terpilih */}
+                  <div className="bg-slate-50 rounded-lg p-3 border border-slate-100 mb-4 min-h-[88px]">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                      Peserta Terjadwal ({pesertaBulanIni.length})
+                    </p>
+                    {pesertaBulanIni.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic py-2">
+                        Belum ada peserta pada bulan ini.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                        {pesertaBulanIni.map((p) => (
+                          <li
+                            key={p.id}
+                            className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded border border-slate-200/70 text-xs"
+                          >
+                            <span className="font-semibold text-slate-700 truncate" title={p.nama_peserta}>
+                              {p.nama_peserta}
+                            </span>
+                            <span className="text-[11px] font-medium text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded shrink-0">
+                              {formatPeriodeSingkat(p.tanggal_mulai, p.tanggal_akhir)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </div>
 
+                {/* Kontrol Kapasitas Maksimal */}
                 <div className="flex items-center justify-between border-t border-slate-100 pt-4">
                   <span className="text-xs font-bold text-slate-500 uppercase">Kapasitas Maksimal:</span>
                   <div className="flex items-center gap-3 bg-slate-50 rounded-lg p-1 border border-slate-200">
                     <button
-                      onClick={() => kurangiKuota(q.id, q.total, aktifCount)}
+                      onClick={() => kurangiKuota(q.id, q.total, peakTerisi)}
                       className="w-8 h-8 flex items-center justify-center bg-white text-slate-600 hover:text-red-600 rounded shadow-sm font-bold disabled:opacity-50"
-                      disabled={q.total <= Math.max(1, aktifCount) || isLoading}
+                      disabled={q.total <= Math.max(1, peakTerisi) || isLoading}
                     >
                       -
                     </button>
