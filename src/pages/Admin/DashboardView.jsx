@@ -115,6 +115,58 @@ const DashboardView = ({ user, quotas, pendaftar = [], refreshData }) => {
     }
   };
 
+  // State untuk mengelola tautan Portal Pelaksanaan
+  const [pelaksanaanLinks, setPelaksanaanLinks] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState({ title: '', description: '', link: '' });
+
+  // Ambil daftar tautan saat Dashboard dimuat
+  React.useEffect(() => {
+    const fetchLinks = async () => {
+      const { data } = await supabase
+        .from('menu_pelaksanaan')
+        .select('*')
+        .order('urutan', { ascending: true });
+      if (data) setPelaksanaanLinks(data);
+    };
+    fetchLinks();
+  }, []);
+
+  const handleStartEdit = (item) => {
+    setEditingId(item.id);
+    setEditForm({ title: item.title, description: item.description, link: item.link });
+  };
+
+  const handleSaveLink = async (id) => {
+    if (!editForm.title.trim() || !editForm.link.trim()) {
+      return alert('Judul dan URL tautan wajib diisi!');
+    }
+    setIsLoading(true);
+    try {
+      const { error } = await supabase
+        .from('menu_pelaksanaan')
+        .update({
+          title: editForm.title,
+          description: editForm.description,
+          link: editForm.link,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', id);
+
+      if (error) throw error;
+
+      setPelaksanaanLinks((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...editForm } : item))
+      );
+      setEditingId(null);
+      alert('Tautan berhasil diperbarui!');
+    } catch (err) {
+      alert('Gagal menyimpan tautan: ' + err.message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
     <div className="p-6 md:p-10">
       <FadeIn>
@@ -231,6 +283,110 @@ const DashboardView = ({ user, quotas, pendaftar = [], refreshData }) => {
               </div>
             );
           })}
+        </div>
+      </FadeIn>
+
+      {/* Kelola Tautan Portal Pelaksanaan */}
+      <FadeIn delay={300}>
+        <div className="mt-12">
+          <div className="mb-4 border-b pb-3">
+            <h2 className="text-xl font-bold text-slate-800">Tautan Portal Pelaksanaan Peserta</h2>
+            <p className="text-xs text-slate-500">Ubah URL Google Form, Spreadsheet, atau folder Google Drive yang tampil di halaman peserta magang.</p>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase">
+                    <th className="p-4 font-semibold w-24">Tahap</th>
+                    <th className="p-4 font-semibold w-64">Judul & Deskripsi</th>
+                    <th className="p-4 font-semibold">URL Tautan</th>
+                    <th className="p-4 font-semibold text-center w-36">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {pelaksanaanLinks.map((item) => {
+                    const isEditing = editingId === item.id;
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-50/60">
+                        <td className="p-4 font-bold text-xs text-slate-500">{item.step}</td>
+                        <td className="p-4">
+                          {isEditing ? (
+                            <div className="space-y-2">
+                              <input
+                                type="text"
+                                value={editForm.title}
+                                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs font-bold"
+                              />
+                              <input
+                                type="text"
+                                value={editForm.description}
+                                onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                                className="w-full px-2.5 py-1.5 border border-slate-300 rounded text-xs"
+                              />
+                            </div>
+                          ) : (
+                            <>
+                              <p className="font-bold text-slate-800">{item.title}</p>
+                              <p className="text-xs text-slate-500">{item.description}</p>
+                            </>
+                          )}
+                        </td>
+                        <td className="p-4 max-w-xs">
+                          {isEditing ? (
+                            <input
+                              type="url"
+                              value={editForm.link}
+                              onChange={(e) => setEditForm({ ...editForm, link: e.target.value })}
+                              className="w-full px-2.5 py-1.5 border border-blue-400 rounded text-xs font-mono"
+                              placeholder="https://..."
+                            />
+                          ) : (
+                            <a
+                              href={item.link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs text-blue-600 hover:underline truncate block font-mono"
+                            >
+                              {item.link}
+                            </a>
+                          )}
+                        </td>
+                        <td className="p-4 text-center">
+                          {isEditing ? (
+                            <div className="flex justify-center gap-1.5">
+                              <button
+                                onClick={() => handleSaveLink(item.id)}
+                                disabled={isLoading}
+                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded"
+                              >
+                                Simpan
+                              </button>
+                              <button
+                                onClick={() => setEditingId(null)}
+                                className="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold px-2.5 py-1.5 rounded"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => handleStartEdit(item)}
+                              className="bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-xs font-bold px-3 py-1.5 rounded transition"
+                            >
+                              Edit Link
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </FadeIn>
     </div>

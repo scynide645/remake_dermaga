@@ -50,5 +50,8 @@
   "bugs": {
     "url": "https://github.com/AndyAldy/remake_dermaga/issues"
   },
-  "homepage": "https://github.com/AndyAldy/remake_dermaga#readme"
+  "homepage": "https://github.com/AndyAldy/remake_dermaga#readme",
+  "optionalDependencies": {
+    "lightningcss-win32-x64-msvc": "^1.33.0"
+  }
 }
