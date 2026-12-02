@@ -128,24 +128,53 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
     if (dateAvailability && !dateAvailability.isAvailable) {
       return alert(dateAvailability.error || 'Maaf, kuota divisi pada rentang tanggal yang Anda pilih sudah penuh!');
     }
-    setIsLoading(true);
-    try {
-      const uploadToSupabaseStorage = async (file) => {
-        const fileName = `${Date.now()}-${file.name.replace(/\s+/g, '_')}`;
-        const { error: uploadErr } = await supabase.storage.from('berkas_pendaftar').upload(fileName, file);
-        if (uploadErr) throw uploadErr;
-        const { data } = supabase.storage.from('berkas_pendaftar').getPublicUrl(fileName);
-        return data.publicUrl;
-      };
 
-      const ktmUrl = await uploadToSupabaseStorage(ktmFile);
-      const suratUrl = await uploadToSupabaseStorage(suratFile);
-      const cvUrl = await uploadToSupabaseStorage(cvFile);
-      const portoUrl = await uploadToSupabaseStorage(portoFile);
-      const igUrl = await uploadToSupabaseStorage(igFile);
-      const fbUrl = await uploadToSupabaseStorage(fbFile);
-      const ttUrl = await uploadToSupabaseStorage(ttFile);
-      const ytUrl = await uploadToSupabaseStorage(ytFile);
+    setIsLoading(true);
+
+    // Menyimpan daftar path file yang berhasil masuk ke Storage untuk di-rollback jika gagal
+    const uploadedPaths = [];
+
+    const uploadToSupabaseStorage = async (file, prefix) => {
+      const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const filePath = `${user.id}/${Date.now()}-${prefix}-${cleanName}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from('berkas_pendaftar')
+        .upload(filePath, file, { upsert: false });
+
+      if (uploadErr) throw uploadErr;
+
+      // Catat path segera setelah file sukses terunggah
+      uploadedPaths.push(filePath);
+
+      const { data } = supabase.storage
+        .from('berkas_pendaftar')
+        .getPublicUrl(filePath);
+
+      return data.publicUrl;
+    };
+
+    try {
+      // Unggah semua berkas secara paralel (lebih cepat & langsung berhenti jika salah satu gagal)
+      const [
+        ktmUrl,
+        suratUrl,
+        cvUrl,
+        portoUrl,
+        igUrl,
+        fbUrl,
+        ttUrl,
+        ytUrl
+      ] = await Promise.all([
+        uploadToSupabaseStorage(ktmFile, 'ktm'),
+        uploadToSupabaseStorage(suratFile, 'surat'),
+        uploadToSupabaseStorage(cvFile, 'cv'),
+        uploadToSupabaseStorage(portoFile, 'porto'),
+        uploadToSupabaseStorage(igFile, 'ig'),
+        uploadToSupabaseStorage(fbFile, 'fb'),
+        uploadToSupabaseStorage(ttFile, 'tt'),
+        uploadToSupabaseStorage(ytFile, 'yt'),
+      ]);
 
       const { error: dbError } = await supabase
         .from('pendaftaran')
@@ -170,12 +199,26 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
             status_seleksi: 'pending'
           }
         ]);
+
       if (dbError) throw dbError;
+
       alert("Pendaftaran Berhasil Dikirim dan Masuk Antrean Verifikasi!");
       refreshData();
     } catch (err) {
-      console.error(err);
-      alert(`Gagal mengirim berkas: ${err.message}`);
+      console.error("Terjadi kegagalan saat mengirim pendaftaran:", err);
+
+      // ROLLBACK: Hapus kembali semua file yang terlanjur masuk ke Storage
+      if (uploadedPaths.length > 0) {
+        const { error: rollbackErr } = await supabase.storage
+          .from('berkas_pendaftar')
+          .remove(uploadedPaths);
+
+        if (rollbackErr) {
+          console.error("Gagal membersihkan file rollback di Storage:", rollbackErr.message);
+        }
+      }
+
+      alert(`Gagal mengirim berkas: ${err.message}. Seluruh file yang sempat terunggah telah dibersihkan otomatis, silakan coba kirim ulang.`);
     } finally {
       setIsLoading(false);
     }
@@ -356,8 +399,8 @@ const SeleksiView = ({ quotas, pendaftar, user, refreshData }) => {
                 {dateAvailability && (
                   <div
                     className={`p-3.5 rounded-xl text-xs border leading-relaxed ${dateAvailability.isAvailable
-                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                        : 'bg-red-50 text-red-800 border-red-200'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-red-50 text-red-800 border-red-200'
                       }`}
                   >
                     {dateAvailability.error ? (
